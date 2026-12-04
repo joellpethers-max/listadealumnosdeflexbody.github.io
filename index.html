@@ -590,13 +590,26 @@ function subscribeStudents() {
   }
 }
 
-// Asigna createdBy a los alumnos antiguos para que las reglas de privacidad funcionen
+// Repara el dueño (createdBy) de los alumnos antiguos para que cada profe los vea:
+// - sin createdBy, vacío o null  -> dueño antiguo (LEGACY_OWNER_EMAIL)
+// - con mayúsculas o espacios    -> mismo correo, limpio
 const migratedIds = new Set();
 function migrateLegacyStudents(list) {
-  list.filter(s => !s.createdBy && !migratedIds.has(s.id)).forEach(s => {
-    migratedIds.add(s.id);
-    updateDoc(doc(db, "students", s.id), { createdBy: cleanEmail(LEGACY_OWNER_EMAIL) })
-      .catch(err => console.warn("Migración pendiente:", s.id, err.message));
+  const pending = list.filter(s => s.createdBy !== getStudentOwner(s) && !migratedIds.has(s.id));
+  if (pending.length === 0) return;
+  pending.forEach(s => migratedIds.add(s.id));
+
+  Promise.allSettled(pending.map(s =>
+    updateDoc(doc(db, "students", s.id), { createdBy: getStudentOwner(s) })
+  )).then(results => {
+    const ok = results.filter(r => r.status === 'fulfilled').length;
+    const failed = results.length - ok;
+    if (ok) toast(`Se recuperaron ${ok} alumnos antiguos para sus profesores ✅`, 'success');
+    if (failed) {
+      console.warn("Migración fallida:", results.filter(r => r.status === 'rejected').map(r => r.reason?.message));
+      toast(`No se pudieron recuperar ${failed} alumnos: actualizá las reglas de Firebase y volvé a entrar.`, 'error');
+      pending.forEach(s => migratedIds.delete(s.id));
+    }
   });
 }
 
