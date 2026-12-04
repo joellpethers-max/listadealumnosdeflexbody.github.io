@@ -30,7 +30,7 @@
       pointer-events: none;
     }
     .app-layer { position: relative; z-index: 10; }
-    
+
     /* Animación flotante para la pantalla de bienvenida */
     @keyframes floatSlow {
       0%, 100% { transform: translateY(0px); }
@@ -39,6 +39,13 @@
     .animate-float {
       animation: floatSlow 3.5s ease-in-out infinite;
     }
+
+    /* Avisos (toasts) */
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .toast-in { animation: toastIn .2s ease-out; }
 
     /* Evita el auto-zoom en Safari iOS al tocar inputs */
     @media screen and (max-width: 768px) {
@@ -55,12 +62,20 @@
 <body class="text-slate-800 antialiased selection:bg-blue-500 selection:text-white">
   <div id="bg-overlay"></div>
 
+  <!-- Pantalla de carga mientras Firebase verifica la sesión -->
+  <div id="loadingScreen" class="app-layer min-h-screen flex items-center justify-center">
+    <div class="text-white text-sm flex items-center gap-3 bg-black/50 px-5 py-3 rounded-xl border border-white/20">
+      <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3" class="opacity-25"/><path fill="currentColor" class="opacity-75" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"/></svg>
+      Verificando sesión...
+    </div>
+  </div>
+
   <!-- ========================================================================= -->
   <!-- PANTALLA DE BIENVENIDA CREATIVA (Visible cuando no se ha iniciado sesión) -->
   <!-- ========================================================================= -->
-  <div id="welcomeScreen" class="app-layer min-h-screen flex items-center justify-center p-4">
+  <div id="welcomeScreen" class="hidden app-layer min-h-screen flex items-center justify-center p-4">
     <div class="relative w-full max-w-md overflow-hidden rounded-3xl bg-slate-900/75 backdrop-blur-xl border border-white/20 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] p-8 text-center text-white">
-      
+
       <!-- Luces decorativas de fondo -->
       <div class=" -top-24 -left-24 w-48 h-48 bg-blue-500/30 rounded-full blur-3xl pointer-events-none absolute"></div>
       <div class=" -bottom-24 -right-24 w-48 h-48 bg-emerald-500/20 rounded-full blur-3xl pointer-events-none absolute"></div>
@@ -81,7 +96,7 @@
       <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-100 to-emerald-200 bg-clip-text text-transparent mb-2">
         Equipo Flex Body
       </h1>
-      
+
       <p class="text-xs sm:text-sm text-slate-300 leading-relaxed mb-6">
         Sistema inteligente de gestión de alumnos, asistencias, vencimientos y recordatorios para profesores.
       </p>
@@ -141,15 +156,24 @@
         </div>
       </header>
 
+      <!-- Contadores generales -->
+      <section id="statsBar" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6"></section>
+
       <section id="mainGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Formulario (Visible para profesores; oculto para Raquel) -->
+        <!-- Formulario (Visible para profesores; oculto para supervisores) -->
         <div id="adminFormPanel" class="hidden lg:col-span-1 bg-white/95 backdrop-blur-sm p-4 rounded-xl shadow-lg h-fit border-2 border-blue-500">
           <div class="flex items-center justify-between mb-3">
             <h2 id="formTitle" class="font-bold text-lg text-slate-800">Agregar / editar alumno</h2>
             <span class="bg-blue-600 text-white text-xs px-2.5 py-0.5 rounded-full font-semibold">Mis Alumnos</span>
           </div>
+
+          <div id="reactivateNotice" class="hidden mb-3 text-xs bg-emerald-50 border border-emerald-300 text-emerald-900 rounded-lg p-2.5">
+            ♻️ <b>Reactivando alumno desde la lista de espera.</b> Revisá el horario y elegí la nueva <b>fecha de próximo pago</b>. Al guardar vuelve a todas las listas.
+          </div>
+
           <form id="studentForm" class="space-y-3">
             <input type="hidden" id="studentId" />
+            <input type="hidden" id="reactivating" value="" />
 
             <label class="block">
               <span class="text-sm font-medium">Nombre completo</span>
@@ -201,6 +225,11 @@
               </label>
             </div>
 
+            <label class="block">
+              <span class="text-sm font-medium">Notas <span class="text-slate-400 font-normal">(lesiones, observaciones, nivel...)</span></span>
+              <textarea id="notes" rows="2" class="mt-1 block w-full border border-slate-300 rounded p-2" placeholder="Opcional"></textarea>
+            </label>
+
             <div class="flex gap-2 pt-2">
               <button type="submit" id="saveBtn" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 rounded font-semibold flex-1 shadow">Guardar</button>
               <button type="button" id="clearBtn" class="border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2.5 rounded font-medium">Limpiar</button>
@@ -215,7 +244,10 @@
               <h2 id="gridSectionTitle" class="font-semibold text-lg">Mis cuadrículas de asistencia</h2>
               <p id="gridSectionDesc" class="text-xs text-slate-500">Solo se muestran los alumnos registrados con tu correo.</p>
             </div>
-            <input id="search" placeholder="Buscar por nombre, profe, día, estado..." class="border border-slate-300 p-2 rounded-lg w-full sm:w-80" />
+            <div class="flex gap-2 w-full sm:w-auto">
+              <input id="search" placeholder="Buscar por nombre, profe, día, estado..." class="border border-slate-300 p-2 rounded-lg w-full sm:w-72" />
+              <button id="exportBtn" type="button" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3 rounded-lg shadow whitespace-nowrap" title="Descargar todos los alumnos en un archivo para Excel">⬇ Excel</button>
+            </div>
           </div>
 
           <div>
@@ -223,6 +255,7 @@
               <h3 class="font-semibold text-base">Horarios fijos</h3>
               <div class="flex flex-wrap gap-3 text-xs">
                 <span class="inline-flex items-center gap-1"><span class="w-3 h-3 bg-green-200 border inline-block"></span> Al día</span>
+                <span class="inline-flex items-center gap-1"><span class="w-3 h-3 bg-orange-300 border inline-block"></span> Vence pronto (≤3 días)</span>
                 <span class="inline-flex items-center gap-1"><span class="w-3 h-3 bg-yellow-300 border inline-block"></span> Alumno Vencido</span>
                 <span class="inline-flex items-center gap-1"><span class="w-3 h-3 bg-red-400 border inline-block"></span> Cupo lleno (13)</span>
               </div>
@@ -231,8 +264,15 @@
           </div>
 
           <div class="mt-8 bg-white/80 backdrop-blur-sm p-4 rounded-lg shadow border" id="summaryContainer">
-            <h3 class="font-semibold mb-2 text-base">Resumen por profesor (alumnos al día / aviso de pago)</h3>
+            <h3 class="font-semibold mb-1 text-base">Resumen por profesor — revisión y pago</h3>
+            <p class="text-xs text-slate-500 mb-3">Liquidación mensual: el <b>día 30</b> de cada mes se paga a los profesores <b id="priceLabel"></b> por cada alumno activo y en regla (con su pago cubierto hasta el día del cierre). Próximo cierre: <b id="closingLabel"></b>.</p>
             <div id="summaryContent" class="text-sm"></div>
+          </div>
+
+          <div class="mt-8 bg-slate-50/90 p-4 rounded-lg shadow border border-slate-300" id="waitlistContainer">
+            <h3 class="font-semibold mb-1 text-base">⏸️ Lista de espera <span id="waitlistCount" class="text-xs bg-slate-700 text-white px-2 py-0.5 rounded ml-1">0</span></h3>
+            <p id="waitlistDesc" class="text-xs text-slate-500 mb-3">Alumnos vencidos que todavía no pagaron o que van a volver. No aparecen en las cuadrículas, el resumen ni los cupos. Sus datos quedan guardados para reactivarlos cuando vuelvan.</p>
+            <div id="waitlistContent" class="text-sm"></div>
           </div>
         </div>
       </section>
@@ -243,11 +283,27 @@
     </div>
   </div>
 
+  <!-- Ventana de confirmación / diálogo -->
+  <div id="modal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/60">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl p-5 max-h-[85vh] overflow-y-auto">
+      <h3 id="modalTitle" class="font-bold text-lg mb-2"></h3>
+      <div id="modalBody" class="text-sm text-slate-700 mb-3"></div>
+      <input id="modalInput" class="hidden w-full border border-slate-300 rounded-lg p-2 mb-3" />
+      <div class="flex gap-2 justify-end">
+        <button id="modalCancel" type="button" class="border border-slate-300 bg-white hover:bg-slate-50 px-4 py-2 rounded-lg font-medium text-sm">Cancelar</button>
+        <button id="modalOk" type="button" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-semibold text-sm">Aceptar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contenedor de avisos -->
+  <div id="toastContainer" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-[60] flex flex-col gap-2 w-[92%] max-w-sm pointer-events-none"></div>
+
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.1/firebase-app.js";
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } 
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot, query, where, getDocs, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/11.0.1/firebase-firestore.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, browserPopupRedirectResolver, signOut, onAuthStateChanged } 
+import { getAuth, GoogleAuthProvider, signInWithPopup, browserPopupRedirectResolver, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/11.0.1/firebase-auth.js";
 
 const firebaseConfig = {
@@ -268,91 +324,121 @@ googleProvider.setCustomParameters({ prompt: 'select_account' });
 const studentsCol = collection(db, "students");
 
 // =========================================================
-// CONFIGURACIÓN DE ROLES Y PRIVACIDAD
+// CONFIGURACIÓN DE ROLES, PRECIOS Y LÍMITES
 // =========================================================
-const VIEWER_ALL_EMAIL = "raquelconcepcionferreira@gmail.com"; // Ve todo de todos, puede Notificar y Renovar
+// Supervisores: ven todo de todos, pueden Notificar y Renovar (no editan, no eliminan, no pasan a espera)
+const VIEWER_ALL_EMAILS = [
+  "raquelconcepcionferreira@gmail.com",
+  "joelitotiplisky12@gmail.com"
+];
 const LEGACY_OWNER_EMAIL = "joellpethers@gmail.com";  // Propietario de los alumnos antiguos sin createdBy
-const STORAGE_KEY = "flexbody_strict_prof_v3";
+const PRICE_PER_STUDENT = 90000;   // Guaraníes que cobra el profe por alumno activo al día
+const CLASS_LIMIT = 13;            // Cupo por horario y día
+const SOON_DAYS = 3;               // "Vence pronto": días antes del vencimiento
+const SUGGEST_PAUSE_DAYS = 15;     // Sugerir pasar a espera tras X días vencido
+const PAY_DAY = 30;                // Día de cierre y pago a profesores (en febrero, el último día)
+
+// Próxima fecha de cierre: el 30 de este mes (o el último día si el mes es más corto);
+// si ya pasó, el 30 del mes siguiente.
+function getClosingDate() {
+  const now = new Date();
+  const closingOf = (y, m) => {
+    const day = Math.min(PAY_DAY, new Date(y, m + 1, 0).getDate());
+    return toDateStr(new Date(y, m, day));
+  };
+  const thisMonth = closingOf(now.getFullYear(), now.getMonth());
+  if (getLocalTodayStr() <= thisMonth) return thisMonth;
+  return closingOf(now.getFullYear(), now.getMonth() + 1);
+}
+
+// En regla al cierre: activo y con el pago cubierto hasta el día del cierre
+function isInGoodStandingAtClosing(s, closing) {
+  return !!s.dueDate && s.dueDate >= closing;
+}
+const DAYS = ['Lun','Mar','Mié','Jue','Vie'];
+
+// Limpieza de la sesión insegura de la versión anterior
+try { localStorage.removeItem("flexbody_strict_prof_v3"); } catch (e) {}
+document.cookie = "flexbody_strict_prof_v3=;expires=Thu, 01 Jan 1970 00:00:00 UTC;path=/;";
 
 function cleanEmail(str) {
   return (str || "").toString().replace(/\s+/g, "").toLowerCase();
 }
 
-function savePermanentSession(email) {
-  const clean = cleanEmail(email);
-  if (!clean) return;
-  try { localStorage.setItem(STORAGE_KEY, clean); } catch (e) {}
-  const d = new Date();
-  d.setTime(d.getTime() + (365 * 24 * 60 * 60 * 1000));
-  document.cookie = `${STORAGE_KEY}=${encodeURIComponent(clean)};expires=${d.toUTCString()};path=/;SameSite=Lax`;
-}
-
-function getPermanentSession() {
-  try {
-    const fromStorage = localStorage.getItem(STORAGE_KEY);
-    if (fromStorage) return cleanEmail(fromStorage);
-  } catch (e) {}
-  const match = document.cookie.match(new RegExp('(^| )' + STORAGE_KEY + '=([^;]+)'));
-  if (match) return cleanEmail(decodeURIComponent(match[2]));
-  return null;
-}
-
-function clearPermanentSession() {
-  try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-  document.cookie = `${STORAGE_KEY}=;expires=Thu, 01 Jan 1970 00:00:00 UTC;path=/;`;
-}
-
-let currentUserEmail = getPermanentSession();
+// La identidad viene SOLO de Firebase Auth (nunca de localStorage/cookies)
+let currentUserEmail = null;
+let authResolved = false;
 let allStudents = [];
+let unsubscribeStudents = null;
+let legacyMigrationTried = false;
 
 function isLogged() {
-  return currentUserEmail && currentUserEmail.length > 0;
+  return !!currentUserEmail;
 }
 
-// Verifica si quien inició sesión es Raquel
 function isGlobalViewer() {
-  return isLogged() && cleanEmail(currentUserEmail) === cleanEmail(VIEWER_ALL_EMAIL);
+  return isLogged() && VIEWER_ALL_EMAILS.map(cleanEmail).includes(cleanEmail(currentUserEmail));
 }
 
-// Obtiene el dueño real del alumno
 function getStudentOwner(student) {
   const creator = cleanEmail(student.createdBy);
   return creator || cleanEmail(LEGACY_OWNER_EMAIL);
 }
 
-// Verifica si el profesor actual es dueño estricto de este alumno para editar o eliminar
+// Editar / eliminar / pasar a espera / reactivar: solo el profesor dueño
 function canModifyStudent(student) {
   if (!isLogged()) return false;
-  if (isGlobalViewer()) return false; // Raquel no edita ni elimina directamente
+  if (isGlobalViewer()) return false;
   return getStudentOwner(student) === cleanEmail(currentUserEmail);
 }
 
-// Raquel puede renovar cualquier alumno; los profesores solo sus propios alumnos
+// Renovar: supervisores a cualquiera; profesores solo a sus alumnos
 function canRenewStudent(student) {
   if (!isLogged()) return false;
-  if (isGlobalViewer()) return true; // Raquel tiene permiso de renovar a cualquiera
+  if (isGlobalViewer()) return true;
   return getStudentOwner(student) === cleanEmail(currentUserEmail);
 }
 
-// Devuelve únicamente los alumnos que el usuario actual tiene permiso de ver
 function getVisibleStudents(students) {
   if (!isLogged()) return [];
-  if (isGlobalViewer()) {
-    return students; // Raquel ve la lista completa de todos los profesores
-  }
+  if (isGlobalViewer()) return students;
   const myEmail = cleanEmail(currentUserEmail);
   return students.filter(s => getStudentOwner(s) === myEmail);
 }
 
+const isPaused = s => s.paused === true;
+function getActiveStudents() { return getVisibleStudents(allStudents).filter(s => !isPaused(s)); }
+function getPausedStudents() { return getVisibleStudents(allStudents).filter(isPaused); }
+
 // ==========================================
-// FUNCIONES DE FECHA LOCAL
+// UTILIDADES
 // ==========================================
+function escapeHtml(v) {
+  return String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
+function formatGs(n) {
+  return 'Gs. ' + String(Math.round(n || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
 function getLocalTodayStr() {
   const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return toDateStr(now);
+}
+
+function toDateStr(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function addDaysLocal(dateStr, n) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return toDateStr(new Date(y, m - 1, d + n));
+}
+
+function daysBetween(fromStr, toStr) {
+  const [y1, m1, d1] = fromStr.split('-').map(Number);
+  const [y2, m2, d2] = toStr.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
 }
 
 function formatDateDDMMYYYY(dateStr) {
@@ -376,6 +462,75 @@ function addOneMonthLocal(dateStr) {
   return `${targetYear}-${String(targetMonth).padStart(2, '0')}-${String(targetDay).padStart(2, '0')}`;
 }
 
+function phoneDigits(phone) {
+  return (phone || '').replace(/\D/g, '');
+}
+
+function waLink(phone, text) {
+  const digits = phoneDigits(phone);
+  if (digits.length < 9) return '';
+  return `https://api.whatsapp.com/send?phone=${digits}&text=` + encodeURIComponent(text);
+}
+
+// ==========================================
+// AVISOS (reemplazan a alert) Y DIÁLOGOS
+// ==========================================
+function toast(message, type = 'info') {
+  const colors = {
+    info: 'bg-slate-900 text-white',
+    success: 'bg-emerald-600 text-white',
+    error: 'bg-red-600 text-white',
+    warn: 'bg-amber-500 text-slate-900'
+  };
+  const el = document.createElement('div');
+  el.className = `toast-in pointer-events-auto rounded-xl shadow-xl px-4 py-3 text-sm font-medium ${colors[type] || colors.info}`;
+  el.textContent = message;
+  document.getElementById('toastContainer').appendChild(el);
+  setTimeout(() => {
+    el.style.transition = 'opacity .3s';
+    el.style.opacity = '0';
+    setTimeout(() => el.remove(), 300);
+  }, type === 'error' ? 6000 : 3500);
+}
+
+function openModal({ title, bodyHtml = '', confirmText = 'Aceptar', cancelText = 'Cancelar', danger = false, input = null, hideCancel = false }) {
+  return new Promise(resolve => {
+    const modal = document.getElementById('modal');
+    const okBtn = document.getElementById('modalOk');
+    const cancelBtn = document.getElementById('modalCancel');
+    const inputEl = document.getElementById('modalInput');
+
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalBody').innerHTML = bodyHtml;
+    okBtn.textContent = confirmText;
+    okBtn.className = `${danger ? 'bg-red-600 hover:bg-red-700' : 'bg-blue-600 hover:bg-blue-700'} text-white px-4 py-2 rounded-lg font-semibold text-sm`;
+    cancelBtn.textContent = cancelText;
+    cancelBtn.classList.toggle('hidden', hideCancel);
+
+    if (input) {
+      inputEl.classList.remove('hidden');
+      inputEl.value = input.value || '';
+      inputEl.placeholder = input.placeholder || '';
+    } else {
+      inputEl.classList.add('hidden');
+    }
+
+    modal.classList.remove('hidden');
+    if (input) setTimeout(() => inputEl.focus(), 50);
+
+    const close = (ok) => {
+      modal.classList.add('hidden');
+      okBtn.onclick = null;
+      cancelBtn.onclick = null;
+      modal.onclick = null;
+      resolve({ ok, value: inputEl.value.trim() });
+    };
+    okBtn.onclick = () => close(true);
+    cancelBtn.onclick = () => close(false);
+    modal.onclick = (e) => { if (e.target === modal) close(false); };
+  });
+}
+
 // ==========================================
 // AUTENTICACIÓN CON GOOGLE
 // ==========================================
@@ -384,12 +539,8 @@ const loginError = document.getElementById('loginError');
 document.getElementById('googleLoginBtn').addEventListener('click', async () => {
   loginError.classList.add('hidden');
   try {
-    const result = await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
-    if (result && result.user && result.user.email) {
-      currentUserEmail = cleanEmail(result.user.email);
-      savePermanentSession(currentUserEmail);
-      updateAppView();
-    }
+    await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+    // onAuthStateChanged se encarga del resto
   } catch (err) {
     console.warn("Aviso Google Popup:", err);
     loginError.innerHTML = `No se pudo completar el inicio con Google. Verifica que las ventanas emergentes estén permitidas.`;
@@ -398,22 +549,59 @@ document.getElementById('googleLoginBtn').addEventListener('click', async () => 
 });
 
 onAuthStateChanged(auth, (user) => {
-  if (user && user.email) {
-    currentUserEmail = cleanEmail(user.email);
-    savePermanentSession(currentUserEmail);
-    updateAppView();
-  }
-});
-
-document.getElementById('logoutBtn').addEventListener('click', async () => {
-  if (!confirm("¿Seguro que deseas cerrar tu sesión?")) return;
-  currentUserEmail = null;
-  clearPermanentSession();
-  try { await signOut(auth); } catch (e) {}
+  authResolved = true;
+  currentUserEmail = (user && user.email) ? cleanEmail(user.email) : null;
+  subscribeStudents();
   updateAppView();
 });
 
+document.getElementById('logoutBtn').addEventListener('click', async () => {
+  const { ok } = await openModal({ title: 'Cerrar sesión', bodyHtml: '¿Seguro que deseas cerrar tu sesión?', confirmText: 'Cerrar sesión', danger: true });
+  if (!ok) return;
+  try { await signOut(auth); } catch (e) {}
+});
+
+// Escucha en tiempo real SOLO los alumnos que el usuario tiene permiso de ver
+function subscribeStudents() {
+  if (unsubscribeStudents) { unsubscribeStudents(); unsubscribeStudents = null; }
+  allStudents = [];
+  if (!isLogged()) return;
+
+  const q = isGlobalViewer()
+    ? studentsCol
+    : query(studentsCol, where("createdBy", "==", currentUserEmail));
+
+  unsubscribeStudents = onSnapshot(q, snapshot => {
+    allStudents = [];
+    snapshot.forEach(docu => allStudents.push({ id: docu.id, ...docu.data() }));
+    if (isGlobalViewer()) migrateLegacyStudents(allStudents);
+    renderAll();
+  }, err => {
+    console.error(err);
+    toast("No se pudieron cargar los alumnos: " + err.message, 'error');
+  });
+
+  // El dueño antiguo intenta asignarse los alumnos viejos sin createdBy
+  if (cleanEmail(currentUserEmail) === cleanEmail(LEGACY_OWNER_EMAIL) && !legacyMigrationTried) {
+    legacyMigrationTried = true;
+    getDocs(studentsCol)
+      .then(snap => migrateLegacyStudents(snap.docs.map(d => ({ id: d.id, ...d.data() }))))
+      .catch(() => { /* con las reglas nuevas esto no está permitido: lo hace un supervisor */ });
+  }
+}
+
+// Asigna createdBy a los alumnos antiguos para que las reglas de privacidad funcionen
+const migratedIds = new Set();
+function migrateLegacyStudents(list) {
+  list.filter(s => !s.createdBy && !migratedIds.has(s.id)).forEach(s => {
+    migratedIds.add(s.id);
+    updateDoc(doc(db, "students", s.id), { createdBy: cleanEmail(LEGACY_OWNER_EMAIL) })
+      .catch(err => console.warn("Migración pendiente:", s.id, err.message));
+  });
+}
+
 function updateAppView() {
+  const loadingScreen = document.getElementById('loadingScreen');
   const welcomeScreen = document.getElementById('welcomeScreen');
   const appContent = document.getElementById('appContent');
   const adminPanel = document.getElementById('adminFormPanel');
@@ -421,6 +609,9 @@ function updateAppView() {
   const authStatus = document.getElementById('authStatus');
   const gridSectionTitle = document.getElementById('gridSectionTitle');
   const gridSectionDesc = document.getElementById('gridSectionDesc');
+
+  if (!authResolved) return;
+  loadingScreen.classList.add('hidden');
 
   if (!isLogged()) {
     welcomeScreen.classList.remove('hidden');
@@ -435,30 +626,62 @@ function updateAppView() {
     adminPanel.classList.add('hidden');
     tablesPanel.classList.remove('lg:col-span-2');
     tablesPanel.classList.add('lg:col-span-3');
-    authStatus.innerHTML = `<span class="text-emerald-300 font-bold">👁️ Vista General (Supervisión):</span> ${currentUserEmail}`;
+    authStatus.innerHTML = `<span class="text-emerald-300 font-bold">👁️ Vista General (Supervisión):</span> ${escapeHtml(currentUserEmail)}`;
     gridSectionTitle.textContent = "Cuadrículas generales de todos los profesores";
     gridSectionDesc.textContent = "Modo supervisión activa: Puedes ver a todos los alumnos, notificar por WhatsApp y renovar pagos.";
+    document.getElementById('waitlistDesc').textContent = "Alumnos en espera de todos los profesores (solo lectura). Cada profesor decide cuándo reactivarlos.";
   } else {
     adminPanel.classList.remove('hidden');
     tablesPanel.classList.remove('lg:col-span-3');
     tablesPanel.classList.add('lg:col-span-2');
-    authStatus.innerHTML = `<span class="text-blue-300 font-bold">● Profesor Activo:</span> ${currentUserEmail}`;
+    authStatus.innerHTML = `<span class="text-blue-300 font-bold">● Profesor Activo:</span> ${escapeHtml(currentUserEmail)}`;
     gridSectionTitle.textContent = "Mis cuadrículas de asistencia";
     gridSectionDesc.textContent = `Mostrando exclusivamente los alumnos registrados por ${currentUserEmail}.`;
   }
 
-  const visibleStudents = getVisibleStudents(allStudents);
-  renderScheduleGrid(visibleStudents);
-  renderSummaryByProfessor(visibleStudents);
-  checkBirthdays(visibleStudents);
+  renderAll();
+}
+
+function renderAll() {
+  if (!isLogged()) return;
+  const active = getActiveStudents();
+  renderStats(active, getPausedStudents());
+  renderScheduleGrid(active);
+  renderSummaryByProfessor(active);
+  renderWaitlist(getPausedStudents());
+  checkBirthdays(active);
 }
 
 // ==========================================
 // ABM DE ALUMNOS
 // ==========================================
-async function saveStudent(student) {
+function resetForm() {
+  document.getElementById('studentForm').reset();
+  document.getElementById('studentId').value = '';
+  document.getElementById('reactivating').value = '';
+  document.getElementById('studentPhone').value = '+595';
+  document.getElementById('dueDate').required = false;
+  document.getElementById('reactivateNotice').classList.add('hidden');
+  document.getElementById("formTitle").textContent = "Agregar / editar alumno";
+}
+
+// Devuelve los días en que el horario ya está lleno (sin contar al propio alumno)
+function getFullDays(student) {
+  const active = getActiveStudents();
+  return (student.days || []).filter(d => {
+    const count = active.filter(s =>
+      s.id !== student.id &&
+      (s.prof || '').trim() === student.prof.trim() &&
+      s.time === student.time &&
+      (s.days || []).includes(d)
+    ).length;
+    return count >= CLASS_LIMIT;
+  });
+}
+
+async function saveStudent(student, { reactivating = false } = {}) {
   if (!isLogged() || isGlobalViewer()) {
-    alert("No tienes permisos de edición.");
+    toast("No tienes permisos de edición.", 'error');
     return false;
   }
   const data = { ...student };
@@ -468,20 +691,29 @@ async function saveStudent(student) {
     if (student.id) {
       const existing = allStudents.find(s => s.id === student.id);
       if (!existing || !canModifyStudent(existing)) {
-        alert("Acceso denegado: Solo puedes editar tus propios alumnos.");
+        toast("Acceso denegado: Solo puedes editar tus propios alumnos.", 'error');
         return false;
       }
       if (!existing.createdBy) {
         data.createdBy = currentUserEmail;
       }
+      if (reactivating) {
+        data.paused = false;
+        data.pausedAt = deleteField();
+        data.pauseReason = deleteField();
+      }
       await updateDoc(doc(db, "students", student.id), data);
+      toast(reactivating ? `${student.name} volvió a las listas ✅` : `${student.name} actualizado ✅`, 'success');
     } else {
       data.createdBy = currentUserEmail;
+      data.paused = false;
+      data.payments = [];
       await addDoc(studentsCol, data);
+      toast(`${student.name} agregado ✅`, 'success');
     }
     return true;
   } catch (err) {
-    alert("Error en Firebase: " + err.message);
+    toast("Error en Firebase: " + err.message, 'error');
     return false;
   }
 }
@@ -490,23 +722,31 @@ async function deleteStudentFirebase(id) {
   if (!isLogged() || isGlobalViewer()) return;
   const student = allStudents.find(s => s.id === id);
   if (!student || !canModifyStudent(student)) {
-    alert("Acceso denegado: No puedes eliminar este alumno.");
+    toast("Acceso denegado: No puedes eliminar este alumno.", 'error');
     return;
   }
 
-  if (!confirm(`¿Seguro quieres eliminar a ${student.name}?`)) return;
+  const { ok } = await openModal({
+    title: 'Eliminar alumno',
+    bodyHtml: `¿Seguro quieres eliminar a <b>${escapeHtml(student.name)}</b> para siempre?<br><span class="text-xs text-slate-500">Si puede volver, mejor pasalo a la lista de espera: así no perdés sus datos.</span>`,
+    confirmText: 'Eliminar',
+    danger: true
+  });
+  if (!ok) return;
   try {
     await deleteDoc(doc(db, "students", id));
+    if (document.getElementById('studentId').value === id) resetForm();
+    toast(`${student.name} eliminado.`, 'info');
   } catch (err) {
-    alert("Error al eliminar: " + err.message);
+    toast("Error al eliminar: " + err.message, 'error');
   }
 }
 
-function editStudentById(id) {
+function editStudentById(id, { reactivate = false } = {}) {
   if (!isLogged() || isGlobalViewer()) return;
   const s = allStudents.find(item => item.id === id);
   if (!s || !canModifyStudent(s)) {
-    alert("Acceso denegado: No puedes editar este alumno.");
+    toast("Acceso denegado: No puedes editar este alumno.", 'error');
     return;
   }
 
@@ -514,47 +754,181 @@ function editStudentById(id) {
   adminPanel.classList.remove('hidden');
 
   document.getElementById("studentId").value = s.id;
+  document.getElementById("reactivating").value = reactivate ? '1' : '';
   document.getElementById("name").value = s.name || "";
   document.getElementById("studentPhone").value = s.studentPhone || "+595";
   document.getElementById("startDate").value = s.startDate || "";
-  document.getElementById("dueDate").value = s.dueDate || "";
+  document.getElementById("dueDate").value = reactivate ? "" : (s.dueDate || "");
+  document.getElementById("dueDate").required = reactivate;
   document.getElementById("birthday").value = s.birthday || "";
   document.getElementById("fixedTime").value = s.time || "";
   document.getElementById("fixedProf").value = s.prof || "";
+  document.getElementById("notes").value = s.notes || "";
   document.querySelectorAll(".dayCheckbox").forEach(cb => {
     cb.checked = (s.days || []).includes(cb.value);
   });
 
-  document.getElementById("formTitle").textContent = `Editando: ${s.name}`;
+  document.getElementById("reactivateNotice").classList.toggle('hidden', !reactivate);
+  document.getElementById("formTitle").textContent = reactivate ? `Reactivando: ${s.name}` : `Editando: ${s.name}`;
   adminPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (reactivate) setTimeout(() => document.getElementById('dueDate').focus(), 400);
 }
 
-async function renewStudent(id, currentDate) {
+async function renewStudent(id) {
   if (!isLogged()) return;
   const s = allStudents.find(item => item.id === id);
   if (!s || !canRenewStudent(s)) {
-    alert("Acceso denegado: No tienes permisos para renovar este alumno.");
+    toast("Acceso denegado: No tienes permisos para renovar este alumno.", 'error');
     return;
   }
 
-  const baseDate = currentDate || getLocalTodayStr();
+  const baseDate = s.dueDate || getLocalTodayStr();
   const nuevaStr = addOneMonthLocal(baseDate);
+
+  const { ok } = await openModal({
+    title: 'Renovar pago',
+    bodyHtml: `
+      <p>¿Confirmás que <b>${escapeHtml(s.name)}</b> pagó <b>${formatGs(PRICE_PER_STUDENT)}</b>?</p>
+      <p class="mt-2 text-xs text-slate-600">Próximo pago: ${formatDateDDMMYYYY(s.dueDate)} → <b>${formatDateDDMMYYYY(nuevaStr)}</b></p>`,
+    confirmText: 'Sí, renovar'
+  });
+  if (!ok) return;
+
   try {
-    await updateDoc(doc(db, "students", id), { dueDate: nuevaStr });
-    alert(`Fecha de próximo pago de ${s.name} renovada al: ${formatDateDDMMYYYY(nuevaStr)}`);
+    await updateDoc(doc(db, "students", id), {
+      dueDate: nuevaStr,
+      payments: arrayUnion({
+        date: getLocalTodayStr(),
+        amount: PRICE_PER_STUDENT,
+        by: currentUserEmail,
+        from: s.dueDate || '',
+        to: nuevaStr,
+        at: Date.now()
+      })
+    });
+    toast(`${s.name} renovado hasta el ${formatDateDDMMYYYY(nuevaStr)} ✅`, 'success');
   } catch (err) {
-    alert("Error al renovar: " + err.message);
+    toast("Error al renovar: " + err.message, 'error');
   }
 }
 
+// ==========================================
+// LISTA DE ESPERA
+// ==========================================
+async function pauseStudent(id) {
+  const s = allStudents.find(item => item.id === id);
+  if (!s || !canModifyStudent(s)) {
+    toast("Solo el profesor dueño puede pasar a este alumno a la lista de espera.", 'error');
+    return;
+  }
+  const { ok, value } = await openModal({
+    title: 'Pasar a lista de espera',
+    bodyHtml: `<b>${escapeHtml(s.name)}</b> desaparecerá de las cuadrículas, el resumen, los cupos y los cumpleaños. Sus datos quedan guardados en la lista de espera.`,
+    confirmText: 'Pasar a espera',
+    input: { placeholder: 'Motivo (opcional): viaje, lesión, no pagó...' }
+  });
+  if (!ok) return;
+  try {
+    await updateDoc(doc(db, "students", id), {
+      paused: true,
+      pausedAt: getLocalTodayStr(),
+      pauseReason: value || ''
+    });
+    if (document.getElementById('studentId').value === id) resetForm();
+    toast(`${s.name} pasó a la lista de espera ⏸️`, 'info');
+  } catch (err) {
+    toast("Error: " + err.message, 'error');
+  }
+}
+
+function renderWaitlist(paused) {
+  const container = document.getElementById('waitlistContent');
+  document.getElementById('waitlistCount').textContent = paused.length;
+
+  if (paused.length === 0) {
+    container.innerHTML = '<p class="text-slate-400">No hay alumnos en espera.</p>';
+    return;
+  }
+
+  const sorted = [...paused].sort((a, b) => (b.pausedAt || '').localeCompare(a.pausedAt || ''));
+  container.innerHTML = `<div class="grid grid-cols-1 md:grid-cols-2 gap-2">${sorted.map(s => {
+    const link = waLink(s.studentPhone, `Muy buenas ${s.name}! Te extrañamos en Flex Body 💪 Cuando quieras volver, avisanos y te reservamos tu lugar en tu horario de siempre. ¡Saludos!`);
+    const canEdit = canModifyStudent(s);
+    return `
+      <div class="bg-white border rounded-lg p-3">
+        <div class="font-semibold">${escapeHtml(s.name)}</div>
+        <div class="text-xs text-slate-600 mt-0.5">
+          ${escapeHtml(s.prof || '-')} • ${escapeHtml(s.time || '-')} hs • ${escapeHtml((s.days || []).join(', ') || '-')}
+        </div>
+        <div class="text-xs text-slate-500 mt-0.5">
+          Venció: ${formatDateDDMMYYYY(s.dueDate)} • En espera desde: ${formatDateDDMMYYYY(s.pausedAt)}
+        </div>
+        ${s.pauseReason ? `<div class="text-xs text-slate-700 mt-0.5">Motivo: <i>${escapeHtml(s.pauseReason)}</i></div>` : ''}
+        <div class="flex flex-wrap gap-1.5 mt-2">
+          ${link ? `<a href="${link}" target="_blank" rel="noopener noreferrer" class="bg-green-500 hover:bg-green-600 text-white px-2 py-1 rounded text-[11px] font-medium">Invitar a volver</a>` : ''}
+          ${canEdit ? `
+            <button type="button" data-action="reactivate" data-id="${s.id}" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2 py-1 rounded text-[11px] font-medium">Reactivar / editar</button>
+            <button type="button" data-action="delete" data-id="${s.id}" class="bg-red-500 hover:bg-red-600 text-white px-2 py-1 rounded text-[11px] font-medium">Eliminar definitivamente</button>
+          ` : ''}
+        </div>
+      </div>`;
+  }).join('')}</div>`;
+}
+
+// ==========================================
+// HISTORIAL DE PAGOS
+// ==========================================
+function showHistory(id) {
+  const s = allStudents.find(item => item.id === id);
+  if (!s) return;
+  const payments = [...(s.payments || [])].sort((a, b) => (b.at || 0) - (a.at || 0));
+  const rows = payments.length
+    ? `<table class="w-full text-xs border-collapse">
+        <thead><tr class="bg-slate-100"><th class="border p-1.5 text-left">Fecha</th><th class="border p-1.5">Monto</th><th class="border p-1.5">Nuevo venc.</th><th class="border p-1.5 text-left">Registró</th></tr></thead>
+        <tbody>${payments.map(p => `
+          <tr>
+            <td class="border p-1.5">${formatDateDDMMYYYY(p.date)}</td>
+            <td class="border p-1.5 text-center">${formatGs(p.amount)}</td>
+            <td class="border p-1.5 text-center">${formatDateDDMMYYYY(p.to)}</td>
+            <td class="border p-1.5 break-all">${escapeHtml(p.by)}</td>
+          </tr>`).join('')}
+        </tbody></table>
+        <p class="mt-2 text-xs font-semibold">Total registrado: ${formatGs(payments.reduce((t, p) => t + (p.amount || 0), 0))}</p>`
+    : '<p class="text-slate-500">Todavía no hay pagos registrados. Se guardan automáticamente cada vez que se toca “Renovar”.</p>';
+  openModal({ title: `Historial de pagos — ${s.name}`, bodyHtml: rows, confirmText: 'Cerrar', hideCancel: true });
+}
+
+// ==========================================
+// EVENTOS DE BOTONES
+// ==========================================
 document.addEventListener('click', (ev) => {
-  const editBtn = ev.target.closest('.edit-btn');
-  if (editBtn) { ev.preventDefault(); editStudentById(editBtn.dataset.id); return; }
-  const renewBtn = ev.target.closest('.renew-btn');
-  if (renewBtn) { ev.preventDefault(); renewStudent(renewBtn.dataset.id, renewBtn.dataset.date); return; }
-  const deleteBtn = ev.target.closest('.delete-btn');
-  if (deleteBtn) { ev.preventDefault(); deleteStudentFirebase(deleteBtn.dataset.id); return; }
+  const btn = ev.target.closest('[data-action]');
+  if (!btn) return;
+  const { action, id } = btn.dataset;
+  if (action === 'no-phone') { ev.preventDefault(); toast('Este alumno no tiene un WhatsApp válido cargado.', 'warn'); return; }
+  if (!id) return;
+  ev.preventDefault();
+  if (action === 'edit') editStudentById(id);
+  else if (action === 'renew') renewStudent(id);
+  else if (action === 'delete') deleteStudentFirebase(id);
+  else if (action === 'pause') pauseStudent(id);
+  else if (action === 'reactivate') editStudentById(id, { reactivate: true });
+  else if (action === 'history') showHistory(id);
+  else if (action === 'review') reviewStudent(id);
 });
+
+function reviewStudent(id) {
+  const s = allStudents.find(item => item.id === id);
+  if (!s) return;
+  const searchField = document.getElementById('search');
+  searchField.value = s.name;
+  renderScheduleGrid(getActiveStudents());
+  setTimeout(() => {
+    searchField.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 100);
+  searchField.classList.add('ring-2', 'ring-blue-500');
+  setTimeout(() => searchField.classList.remove('ring-2', 'ring-blue-500'), 2000);
+}
 
 // ==========================================
 // BUSCADOR AVANZADO
@@ -562,7 +936,7 @@ document.addEventListener('click', (ev) => {
 function normalizeText(text) {
   if (!text) return '';
   return text.toString().toLowerCase()
-    .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
     .trim();
 }
 
@@ -571,6 +945,7 @@ function getStudentStatus(dueDate) {
   const hoy = getLocalTodayStr();
   if (dueDate < hoy) return 'vencido';
   if (dueDate === hoy) return 'vence hoy';
+  if (dueDate <= addDaysLocal(hoy, SOON_DAYS)) return 'vence pronto';
   return 'al dia';
 }
 
@@ -578,56 +953,92 @@ function advancedSearch(students, searchTerm) {
   if (!searchTerm || !searchTerm.trim()) return students;
   const normalizedSearch = normalizeText(searchTerm);
   const isShortSearch = normalizedSearch.length <= 2;
-  
+
   return students.filter(s => {
     const nombreNormalizado = normalizeText(s.name);
     let nombreMatch = isShortSearch ? nombreNormalizado.split(/\s+/).some(p => p.startsWith(normalizedSearch)) : nombreNormalizado.includes(normalizedSearch);
-    
+
     const profNormalizado = normalizeText(s.prof || '');
     let profMatch = isShortSearch ? profNormalizado.split(/\s+/).some(p => p.startsWith(normalizedSearch)) : profNormalizado.includes(normalizedSearch);
-    
+
     const diasNormalizados = (s.days || []).map(d => normalizeText(d));
     const diasMatch = diasNormalizados.some(dia => dia.startsWith(normalizedSearch));
     const horarioMatch = (s.time || '').includes(searchTerm.trim());
     const fechaPagoFormatted = formatDateDDMMYYYY(s.dueDate);
     const fechaMatch = fechaPagoFormatted.includes(searchTerm.trim());
-    
+
     const estado = getStudentStatus(s.dueDate);
     const estadoNormalizado = normalizeText(estado);
     const estadoMatch = estadoNormalizado.startsWith(normalizedSearch) || estadoNormalizado.includes(normalizedSearch);
-    
+
     const estadoKeywords = {
       'vencido': ['vencido', 'atrasado', 'debe', 'pendiente', 'rojo', 'amarillo'],
       'vence hoy': ['hoy', 'vence hoy', 'naranja'],
+      'vence pronto': ['pronto', 'vence pronto', 'naranja', 'proximo'],
       'al dia': ['al dia', 'pagado', 'verde', 'corriente', 'aldia']
     };
-    
+
     let estadoKeywordMatch = false;
     Object.keys(estadoKeywords).forEach(key => {
       if (estado === key) {
         estadoKeywordMatch = estadoKeywords[key].some(keyword => normalizedSearch === normalizeText(keyword) || normalizeText(keyword).startsWith(normalizedSearch));
       }
     });
-    
-    const phoneDigits = searchTerm.replace(/\D/g, '');
-    const phoneMatch = phoneDigits.length >= 3 && (s.studentPhone || '').replace(/\D/g, '').includes(phoneDigits);
-    
-    return nombreMatch || profMatch || diasMatch || horarioMatch || fechaMatch || estadoMatch || estadoKeywordMatch || phoneMatch;
+
+    const notesMatch = normalizedSearch.length >= 3 && normalizeText(s.notes).includes(normalizedSearch);
+
+    const digits = searchTerm.replace(/\D/g, '');
+    const phoneMatch = digits.length >= 3 && phoneDigits(s.studentPhone).includes(digits);
+
+    return nombreMatch || profMatch || diasMatch || horarioMatch || fechaMatch || estadoMatch || estadoKeywordMatch || phoneMatch || notesMatch;
   });
+}
+
+// =========================================================
+// CONTADORES
+// =========================================================
+function renderStats(active, paused) {
+  const hoy = getLocalTodayStr();
+  const week = addDaysLocal(hoy, 7);
+  const monthPrefix = hoy.slice(0, 7);
+
+  const alDia = active.filter(s => s.dueDate && s.dueDate >= hoy).length;
+  const vencidos = active.filter(s => !s.dueDate || s.dueDate < hoy).length;
+  const closing = getClosingDate();
+  const enRegla = active.filter(s => isInGoodStandingAtClosing(s, closing)).length;
+  const semana = active.filter(s => s.dueDate && s.dueDate >= hoy && s.dueDate <= week).length;
+  const cobradoMes = getVisibleStudents(allStudents)
+    .flatMap(s => s.payments || [])
+    .filter(p => (p.date || '').startsWith(monthPrefix))
+    .reduce((t, p) => t + (p.amount || 0), 0);
+
+  const tile = (label, value, color, hint = '') => `
+    <div class="bg-white/95 rounded-xl shadow p-3 border-l-4 ${color}" ${hint ? `title="${escapeHtml(hint)}"` : ''}>
+      <div class="text-[11px] uppercase tracking-wide text-slate-500 font-semibold">${label}</div>
+      <div class="text-lg md:text-xl font-bold text-slate-800 leading-tight">${value}</div>
+    </div>`;
+
+  document.getElementById('statsBar').innerHTML = [
+    tile('Activos', active.length, 'border-blue-500'),
+    tile('Al día', alDia, 'border-green-500'),
+    tile('Vencen en 7 días', semana, 'border-orange-400'),
+    tile('Vencidos', vencidos, 'border-yellow-400'),
+    tile('En espera', paused.length, 'border-slate-500'),
+    tile(`A pagar el ${formatDateDDMMYYYY(closing).slice(0, 5)}`, formatGs(enRegla * PRICE_PER_STUDENT), 'border-emerald-600', `${enRegla} alumnos en regla al cierre × ${formatGs(PRICE_PER_STUDENT)}`),
+    tile('Cobrado este mes', formatGs(cobradoMes), 'border-indigo-500', 'Suma de las renovaciones registradas este mes')
+  ].join('');
 }
 
 // =========================================================
 // TABLILLAS SEMANALES
 // =========================================================
-function renderScheduleGrid(visibleStudents) {
-  const days = ['Lun','Mar','Mié','Jue','Vie'];
-  const CLASS_LIMIT = 13;
+function renderScheduleGrid(activeStudents) {
   const container = document.getElementById('scheduleContainer');
   container.innerHTML = '';
   const hoy = getLocalTodayStr();
   const searchTerm = document.getElementById('search').value;
 
-  const filteredStudents = advancedSearch(visibleStudents, searchTerm);
+  const filteredStudents = advancedSearch(activeStudents, searchTerm);
 
   const gridMap = {};
   filteredStudents.forEach(s => {
@@ -646,7 +1057,7 @@ function renderScheduleGrid(visibleStudents) {
   });
 
   if (sortedKeys.length === 0) {
-    const emptyMsg = visibleStudents.length === 0
+    const emptyMsg = activeStudents.length === 0
       ? "Aún no hay alumnos registrados. Usa el formulario para agregar tu primer alumno."
       : "No se encontraron alumnos con ese criterio de búsqueda.";
     container.innerHTML = `<div class="p-6 text-center text-slate-500 bg-white rounded-lg border">${emptyMsg}</div>`;
@@ -658,9 +1069,10 @@ function renderScheduleGrid(visibleStudents) {
     let profStudents = gridMap[key];
     profStudents.sort((a,b) => (a.name || '').localeCompare(b.name || '', 'es', { sensitivity: 'base' }));
 
+    // Los alumnos en espera no ocupan cupo
     const dayCounts = {};
-    days.forEach(d => {
-      dayCounts[d] = visibleStudents.filter(s => s.prof && s.prof.trim() === prof.trim() && s.time === timeBase && (s.days || []).includes(d)).length;
+    DAYS.forEach(d => {
+      dayCounts[d] = activeStudents.filter(s => s.prof && s.prof.trim() === prof.trim() && s.time === timeBase && (s.days || []).includes(d)).length;
     });
 
     const wrapper = document.createElement('div');
@@ -669,7 +1081,7 @@ function renderScheduleGrid(visibleStudents) {
     const profTitle = document.createElement('div');
     profTitle.className = 'bg-slate-800 text-white px-3 py-2 font-semibold text-sm flex justify-between items-center';
     profTitle.innerHTML = `
-      <span>Profesor: ${prof} — Horario: ${timeBase} hs</span>
+      <span>Profesor: ${escapeHtml(prof)} — Horario: ${escapeHtml(timeBase)} hs</span>
       <span class="text-xs bg-slate-700 px-2 py-0.5 rounded">${profStudents.length} alumnos</span>
     `;
 
@@ -681,7 +1093,7 @@ function renderScheduleGrid(visibleStudents) {
           <th class="border p-2 text-left">Alumno</th>
           <th class="border p-2 text-center whitespace-nowrap">Cumpleaños</th>
           <th class="border p-2 text-center whitespace-nowrap">Próx. pago</th>
-          ${days.map(d => {
+          ${DAYS.map(d => {
             const isFull = dayCounts[d] >= CLASS_LIMIT;
             return `<th class="border p-2 text-center ${isFull ? 'bg-red-600 text-white' : ''}">
               ${d}<br><span class="text-[11px] font-normal">(${dayCounts[d]}/${CLASS_LIMIT})</span>
@@ -695,11 +1107,13 @@ function renderScheduleGrid(visibleStudents) {
     const tbodyEl = document.createElement('tbody');
 
     profStudents.forEach(s => {
+      const estado = getStudentStatus(s.dueDate);
       const isVencido = s.dueDate && s.dueDate < hoy;
+      const isSoon = estado === 'vence hoy' || estado === 'vence pronto';
       const tr = document.createElement('tr');
-      tr.className = isVencido ? 'bg-yellow-200 font-medium' : 'hover:bg-slate-50';
+      tr.className = isVencido ? 'bg-yellow-200 font-medium' : (isSoon ? 'bg-orange-100' : 'hover:bg-slate-50');
 
-      const daysCells = days.map(d => {
+      const daysCells = DAYS.map(d => {
         const hasClass = (s.days || []).includes(d);
         let cellColor = '';
         if (hasClass) {
@@ -707,47 +1121,62 @@ function renderScheduleGrid(visibleStudents) {
             cellColor = 'bg-red-400 text-white font-semibold';
           } else if (isVencido) {
             cellColor = 'bg-yellow-300 text-yellow-950 font-semibold';
+          } else if (isSoon) {
+            cellColor = 'bg-orange-300 text-orange-950 font-semibold';
           } else {
             cellColor = 'bg-green-200 text-green-900';
           }
         }
-        return `<td class="border p-1.5 text-xs text-center ${cellColor}">${hasClass ? s.name : ''}</td>`;
+        return `<td class="border p-1.5 text-xs text-center ${cellColor}">${hasClass ? escapeHtml(s.name) : ''}</td>`;
       }).join('');
 
-      const cleanPhone = (s.studentPhone || '').replace(/\D/g, '');
-      const waLink = cleanPhone
-        ? `https://api.whatsapp.com/send?phone=${cleanPhone}&text=` + encodeURIComponent(
-            `Muy buenas, paso a recordarle que su fecha de vencimiento de Flex Body fue ${formatDateDDMMYYYY(s.dueDate)}, favor de reportarse con la actualización de su pago, en caso de continuar con el siguiente mes, muchas gracias.`
-          )
-        : '#';
+      // Mensaje de WhatsApp según el estado
+      const fecha = formatDateDDMMYYYY(s.dueDate);
+      let msg;
+      if (estado === 'vence hoy') {
+        msg = `Muy buenas, paso a recordarle que su fecha de vencimiento de Flex Body es hoy, ${fecha}, favor de reportarse con la actualización de su pago, en caso de continuar con el siguiente mes, muchas gracias.`;
+      } else if (estado === 'vence pronto' || estado === 'al dia') {
+        msg = `Muy buenas, paso a recordarle que su fecha de vencimiento de Flex Body es el ${fecha}, favor de reportarse con la actualización de su pago, en caso de continuar con el siguiente mes, muchas gracias.`;
+      } else {
+        msg = `Muy buenas, paso a recordarle que su fecha de vencimiento de Flex Body fue ${fecha}, favor de reportarse con la actualización de su pago, en caso de continuar con el siguiente mes, muchas gracias.`;
+      }
+      const link = waLink(s.studentPhone, msg);
 
-      let actionsButtons = `
-        <a href="${waLink}" target="_blank" rel="noopener noreferrer" class="inline-block bg-green-500 hover:bg-green-600 text-white px-2 py-0.5 rounded text-[11px] font-medium" title="Notificar por WhatsApp">Notificar</a>
-      `;
+      let actionsButtons = link
+        ? `<a href="${link}" target="_blank" rel="noopener noreferrer" class="inline-block bg-green-500 hover:bg-green-600 text-white px-2 py-0.5 rounded text-[11px] font-medium" title="Notificar por WhatsApp">Notificar</a>`
+        : `<button type="button" data-action="no-phone" class="bg-slate-300 text-slate-600 px-2 py-0.5 rounded text-[11px] font-medium" title="Sin WhatsApp cargado">Notificar</button>`;
 
-      // Botón Renovar visible para profesores dueños y también para Raquel
       if (canRenewStudent(s)) {
         actionsButtons += `
-          <button type="button" class="bg-yellow-500 hover:bg-yellow-600 text-white px-2 py-0.5 rounded text-[11px] font-medium renew-btn" data-id="${s.id}" data-date="${s.dueDate || ''}" title="Renovar 1 mes">Renovar</button>
+          <button type="button" class="bg-yellow-500 hover:bg-yellow-600 text-white px-2 py-0.5 rounded text-[11px] font-medium" data-action="renew" data-id="${s.id}" title="Renovar 1 mes">Renovar</button>
         `;
       }
 
-      // Botones Editar y Eliminar solo para el profesor dueño estricto
+      actionsButtons += `
+        <button type="button" class="bg-slate-500 hover:bg-slate-600 text-white px-2 py-0.5 rounded text-[11px] font-medium" data-action="history" data-id="${s.id}" title="Ver historial de pagos">Historial</button>
+      `;
+
       if (canModifyStudent(s)) {
         actionsButtons += `
-          <button type="button" class="bg-blue-500 hover:bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-medium edit-btn" data-id="${s.id}" title="Editar alumno">Editar</button>
-          <button type="button" class="bg-red-500 hover:bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-medium delete-btn" data-id="${s.id}" title="Eliminar alumno">Eliminar</button>
+          <button type="button" class="bg-blue-500 hover:bg-blue-600 text-white px-2 py-0.5 rounded text-[11px] font-medium" data-action="edit" data-id="${s.id}" title="Editar alumno">Editar</button>
+          <button type="button" class="bg-red-500 hover:bg-red-600 text-white px-2 py-0.5 rounded text-[11px] font-medium" data-action="delete" data-id="${s.id}" title="Eliminar alumno">Eliminar</button>
         `;
       }
+
+      let badge = '';
+      if (isVencido) badge = '<span class="ml-1 text-[10px] bg-red-600 text-white px-1.5 py-0.5 rounded">Vencido</span>';
+      else if (estado === 'vence hoy') badge = '<span class="ml-1 text-[10px] bg-orange-600 text-white px-1.5 py-0.5 rounded">Vence hoy</span>';
+      else if (estado === 'vence pronto') badge = '<span class="ml-1 text-[10px] bg-orange-500 text-white px-1.5 py-0.5 rounded">Vence pronto</span>';
 
       tr.innerHTML = `
         <td class="border p-1.5 font-semibold whitespace-nowrap">
-          ${s.name}
-          ${isVencido ? '<span class="ml-1 text-[10px] bg-red-600 text-white px-1.5 py-0.5 rounded">Vencido</span>' : ''}
+          ${escapeHtml(s.name)}
+          ${badge}
+          ${s.notes ? `<div class="text-[10px] font-normal text-slate-500 max-w-[180px] truncate" title="${escapeHtml(s.notes)}">📝 ${escapeHtml(s.notes)}</div>` : ''}
         </td>
         <td class="border p-1.5 text-center whitespace-nowrap">${formatDateDDMMYYYY(s.birthday)}</td>
         <td class="border p-1.5 text-center whitespace-nowrap ${isVencido ? 'text-red-700 font-bold' : ''}">
-          ${formatDateDDMMYYYY(s.dueDate)}
+          ${fecha}
         </td>
         ${daysCells}
         <td class="border p-1.5 text-center whitespace-nowrap">
@@ -767,15 +1196,15 @@ function renderScheduleGrid(visibleStudents) {
 }
 
 // ==========================================
-// RESUMEN POR PROFESOR
+// RESUMEN POR PROFESOR — REVISIÓN Y PAGO
 // ==========================================
-function renderSummaryByProfessor(visibleStudents) {
+function renderSummaryByProfessor(activeStudents) {
   const hoy = getLocalTodayStr();
   const summaryContainer = document.getElementById("summaryContent");
   summaryContainer.innerHTML = '';
 
   const profMap = {};
-  visibleStudents.forEach(s => {
+  activeStudents.forEach(s => {
     if (!s.prof || !s.name) return;
     const profKey = s.prof.trim();
     if (!profMap[profKey]) profMap[profKey] = new Map();
@@ -789,6 +1218,11 @@ function renderSummaryByProfessor(visibleStudents) {
     return;
   }
 
+  const closing = getClosingDate();
+  document.getElementById('closingLabel').textContent = formatDateDDMMYYYY(closing);
+  let totalAlDia = 0;
+  let totalAlumnos = 0;
+
   profKeys.forEach(prof => {
     const list = Array.from(profMap[prof].values());
 
@@ -799,62 +1233,70 @@ function renderSummaryByProfessor(visibleStudents) {
       return a.dueDate.localeCompare(b.dueDate);
     });
 
-    const alDia = list.filter(s => s.dueDate && s.dueDate >= hoy);
+    // Suman: en regla al cierre. Pendientes: al día hoy pero vencen antes del cierre.
+    const alDia = list.filter(s => isInGoodStandingAtClosing(s, closing));
+    const pendientes = list.filter(s => s.dueDate && s.dueDate >= hoy && s.dueDate < closing);
     const vencidos = list.filter(s => !s.dueDate || s.dueDate < hoy);
+    totalAlDia += alDia.length;
+    totalAlumnos += list.length;
 
     const profBlock = document.createElement("div");
-    profBlock.className = "mb-4";
-    
+    profBlock.className = "mb-5 pb-4 border-b last:border-b-0";
+
+    const title = document.createElement("div");
+    title.className = "flex flex-wrap items-baseline justify-between gap-2 mb-1";
+    title.innerHTML = `
+      <h4 class="font-semibold text-slate-700">${escapeHtml(prof)} (${list.length} alumnos)</h4>
+      <span class="text-xs bg-emerald-100 text-emerald-900 border border-emerald-300 rounded-full px-2.5 py-0.5 font-semibold">
+        Cierre ${formatDateDDMMYYYY(closing)}: ${alDia.length} en regla × ${formatGs(PRICE_PER_STUDENT)} = ${formatGs(alDia.length * PRICE_PER_STUDENT)}
+      </span>`;
+
     const orderedList = document.createElement("ol");
     orderedList.className = "list-decimal ml-5 space-y-1";
 
-    function createStudentSummaryItem(s, isExpired) {
+    function createItem(s, isExpired, index, isPending = false) {
       const li = document.createElement("li");
       if (isExpired) li.className = "text-red-600 font-medium";
 
-      const text = document.createTextNode(`${s.name} — ${formatDateDDMMYYYY(s.dueDate)} — `);
-      li.appendChild(text);
+      const overdueDays = s.dueDate ? daysBetween(s.dueDate, hoy) : null;
+      const suggest = isExpired && (overdueDays === null || overdueDays > SUGGEST_PAUSE_DAYS);
+      const money = isExpired
+        ? `<span class="text-[11px] text-red-500">(no suma${overdueDays ? `, vencido hace ${overdueDays} días` : ''})</span>`
+        : isPending
+          ? `<span class="text-[11px] text-orange-600">(todavía no suma: debe renovar antes del cierre ${formatDateDDMMYYYY(closing)})</span>`
+          : `<span class="text-[11px] text-emerald-700">+${formatGs(PRICE_PER_STUDENT)} → acumulado ${formatGs(index * PRICE_PER_STUDENT)}</span>`;
 
-      const btn = document.createElement("button");
-      btn.className = isExpired
-        ? "underline hover:text-red-800 cursor-pointer bg-transparent border-none p-0 text-red-700"
-        : "underline hover:text-blue-700 cursor-pointer bg-transparent border-none p-0 text-blue-600";
-      btn.textContent = "Revisar";
-      btn.title = "Buscar automáticamente este alumno";
-
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        const searchField = document.getElementById('search');
-        searchField.value = s.name;
-        renderScheduleGrid(getVisibleStudents(allStudents));
-        setTimeout(() => {
-          searchField.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }, 100);
-        searchField.classList.add('ring-2', 'ring-blue-500');
-        setTimeout(() => searchField.classList.remove('ring-2', 'ring-blue-500'), 2000);
-      });
-
-      li.appendChild(btn);
+      li.innerHTML = `
+        ${escapeHtml(s.name)} — ${formatDateDDMMYYYY(s.dueDate)} — ${money}
+        <button type="button" data-action="review" data-id="${s.id}" class="underline cursor-pointer bg-transparent border-none p-0 ml-1 ${isExpired ? 'text-red-700 hover:text-red-800' : 'text-blue-600 hover:text-blue-700'}" title="Buscar automáticamente este alumno">Revisar</button>
+        ${canModifyStudent(s) ? `
+          <button type="button" data-action="pause" data-id="${s.id}" class="ml-1 text-[11px] bg-slate-700 hover:bg-slate-800 text-white px-2 py-0.5 rounded" title="Pasar a lista de espera">⏸ En espera</button>
+          ${suggest ? '<span class="ml-1 text-[10px] bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded">¿Pasar a espera?</span>' : ''}
+        ` : ''}`;
       return li;
     }
 
-    alDia.forEach(s => orderedList.appendChild(createStudentSummaryItem(s, false)));
-    vencidos.forEach(s => orderedList.appendChild(createStudentSummaryItem(s, true)));
-    
-    const title = document.createElement("h4");
-    title.className = "font-semibold text-slate-700 mb-1";
-    title.textContent = `${prof} (${alDia.length + vencidos.length} alumnos)`;
-    
+    alDia.forEach((s, i) => orderedList.appendChild(createItem(s, false, i + 1)));
+    pendientes.forEach(s => orderedList.appendChild(createItem(s, false, 0, true)));
+    vencidos.forEach(s => orderedList.appendChild(createItem(s, true, 0)));
+
     profBlock.appendChild(title);
     profBlock.appendChild(orderedList);
     summaryContainer.appendChild(profBlock);
   });
+
+  if (profKeys.length > 1) {
+    const total = document.createElement('div');
+    total.className = 'mt-2 p-3 rounded-lg bg-slate-800 text-white flex flex-wrap justify-between gap-2 font-semibold';
+    total.innerHTML = `<span>Total a pagar el ${formatDateDDMMYYYY(closing)}: ${totalAlDia} de ${totalAlumnos} alumnos en regla</span><span>${formatGs(totalAlDia * PRICE_PER_STUDENT)}</span>`;
+    summaryContainer.appendChild(total);
+  }
 }
 
 // ==========================================
 // BANNER DE CUMPLEAÑOS
 // ==========================================
-function checkBirthdays(visibleStudents) {
+function checkBirthdays(activeStudents) {
   const today = new Date();
   const todayMD = `${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
@@ -864,20 +1306,25 @@ function checkBirthdays(visibleStudents) {
   const birthdayToday = [];
   const birthdayTomorrow = [];
 
-  visibleStudents.forEach(s => {
+  activeStudents.forEach(s => {
     if (!s.birthday) return;
     const parts = s.birthday.split('-');
     if (parts.length < 3) return;
     const md = `${parts[1]}-${parts[2]}`;
-    if (md === todayMD) birthdayToday.push(s.name);
-    else if (md === tomorrowMD) birthdayTomorrow.push(s.name);
+    if (md === todayMD) birthdayToday.push(s);
+    else if (md === tomorrowMD) birthdayTomorrow.push(s);
   });
 
   const banner = document.getElementById('birthdayBanner');
   const messages = [];
 
-  if (birthdayToday.length > 0) messages.push(`🎂🎉 ¡HOY es el cumpleaños de: ${birthdayToday.join(', ')}! 🎉🎂`);
-  if (birthdayTomorrow.length > 0) messages.push(`🎈 ¡Mañana cumple años: ${birthdayTomorrow.join(', ')}! 🎈`);
+  const withGreeting = s => {
+    const link = waLink(s.studentPhone, `¡Feliz cumpleaños ${s.name}! 🎉 Todo el equipo de Flex Body te desea un día increíble. 💪🎂`);
+    return escapeHtml(s.name) + (link ? ` <a href="${link}" target="_blank" rel="noopener noreferrer" class="inline-block bg-white text-red-700 text-xs font-bold px-2 py-0.5 rounded-full ml-1 hover:bg-red-50">Saludar 🎁</a>` : '');
+  };
+
+  if (birthdayToday.length > 0) messages.push(`🎂🎉 ¡HOY es el cumpleaños de: ${birthdayToday.map(withGreeting).join(', ')}! 🎉🎂`);
+  if (birthdayTomorrow.length > 0) messages.push(`🎈 ¡Mañana cumple años: ${birthdayTomorrow.map(s => escapeHtml(s.name)).join(', ')}! 🎈`);
 
   if (messages.length === 0) {
     banner.classList.add('hidden');
@@ -890,53 +1337,107 @@ function checkBirthdays(visibleStudents) {
 }
 
 // ==========================================
+// EXPORTAR A EXCEL (CSV)
+// ==========================================
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const list = getVisibleStudents(allStudents);
+  if (list.length === 0) { toast('No hay alumnos para exportar.', 'warn'); return; }
+
+  const cell = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const header = ['Nombre','WhatsApp','Profesor','Horario','Días','Fecha inicio','Próximo pago','Estado','Cumpleaños','Notas','En espera desde','Motivo espera','Pagos registrados','Total pagado (Gs)','Cargado por'];
+  const rows = [...list]
+    .sort((a, b) => (a.prof || '').localeCompare(b.prof || '', 'es') || (a.name || '').localeCompare(b.name || '', 'es'))
+    .map(s => [
+      s.name,
+      s.studentPhone ? `="${s.studentPhone}"` : '',
+      s.prof, s.time, (s.days || []).join(' '),
+      formatDateDDMMYYYY(s.startDate), formatDateDDMMYYYY(s.dueDate),
+      isPaused(s) ? 'en espera' : getStudentStatus(s.dueDate),
+      formatDateDDMMYYYY(s.birthday), s.notes,
+      isPaused(s) ? formatDateDDMMYYYY(s.pausedAt) : '', s.pauseReason || '',
+      (s.payments || []).length,
+      (s.payments || []).reduce((t, p) => t + (p.amount || 0), 0),
+      getStudentOwner(s)
+    ].map(cell).join(';'));
+
+  const csv = '﻿' + [header.map(cell).join(';'), ...rows].join('\r\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `flexbody-alumnos-${getLocalTodayStr()}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  toast('Archivo descargado ✅', 'success');
+});
+
+// ==========================================
 // INICIALIZACIÓN Y EVENTOS
 // ==========================================
-updateAppView();
-
-onSnapshot(studentsCol, snapshot => {
-  allStudents = [];
-  snapshot.forEach(docu => allStudents.push({ id: docu.id, ...docu.data() }));
-  if (isLogged()) {
-    const visibleStudents = getVisibleStudents(allStudents);
-    renderScheduleGrid(visibleStudents);
-    renderSummaryByProfessor(visibleStudents);
-    checkBirthdays(visibleStudents);
-  }
-});
+document.getElementById('priceLabel').textContent = formatGs(PRICE_PER_STUDENT);
 
 document.getElementById("studentForm").addEventListener("submit", async ev => {
   ev.preventDefault();
+  const reactivating = document.getElementById('reactivating').value === '1';
+
+  let phone = document.getElementById('studentPhone').value.trim();
+  const digits = phoneDigits(phone);
+  if (digits === '' || digits === '595') {
+    phone = '';
+  } else if (digits.length < 9 || digits.length > 15) {
+    toast('El WhatsApp parece incompleto. Ejemplo: +595981123456', 'error');
+    document.getElementById('studentPhone').focus();
+    return;
+  }
+
   const student = {
     id: document.getElementById('studentId').value,
     name: document.getElementById('name').value.trim(),
-    studentPhone: document.getElementById('studentPhone').value.trim(),
+    studentPhone: phone,
     startDate: document.getElementById('startDate').value,
     dueDate: document.getElementById('dueDate').value,
     birthday: document.getElementById('birthday').value,
     days: Array.from(document.querySelectorAll('.dayCheckbox:checked')).map(c=>c.value),
     time: document.getElementById('fixedTime').value,
-    prof: document.getElementById('fixedProf').value.trim()
+    prof: document.getElementById('fixedProf').value.trim(),
+    notes: document.getElementById('notes').value.trim()
   };
-  const ok = await saveStudent(student);
-  if (ok) {
-    ev.target.reset();
-    document.getElementById('studentId').value = '';
-    document.getElementById('studentPhone').value = '+595';
-    document.getElementById("formTitle").textContent = "Agregar / editar alumno";
+
+  if (reactivating && !student.dueDate) {
+    toast('Elegí la nueva fecha de próximo pago para reactivarlo.', 'error');
+    return;
   }
+
+  // Aviso de cupo lleno
+  if (student.time && student.prof && student.days.length) {
+    const full = getFullDays(student);
+    if (full.length) {
+      const { ok } = await openModal({
+        title: 'Horario lleno',
+        bodyHtml: `El horario de <b>${escapeHtml(student.prof)}</b> a las <b>${escapeHtml(student.time)} hs</b> ya tiene ${CLASS_LIMIT}/${CLASS_LIMIT} alumnos el/los día(s): <b>${full.join(', ')}</b>.<br>¿Guardar igual?`,
+        confirmText: 'Guardar igual',
+        danger: true
+      });
+      if (!ok) return;
+    }
+  }
+
+  const ok = await saveStudent(student, { reactivating });
+  if (ok) resetForm();
 });
 
-document.getElementById('clearBtn').addEventListener('click', () => {
-  document.getElementById('studentForm').reset();
-  document.getElementById('studentId').value = '';
-  document.getElementById('studentPhone').value = '+595';
-  document.getElementById("formTitle").textContent = "Agregar / editar alumno";
-});
+document.getElementById('clearBtn').addEventListener('click', resetForm);
 
 document.getElementById('search').addEventListener('input', () => {
-  renderScheduleGrid(getVisibleStudents(allStudents));
+  renderScheduleGrid(getActiveStudents());
 });
+
+// Recalcula colores/estados si la app queda abierta y cambia el día
+let lastDay = getLocalTodayStr();
+setInterval(() => {
+  const now = getLocalTodayStr();
+  if (now !== lastDay) { lastDay = now; renderAll(); }
+}, 60000);
 </script>
 </body>
 </html>
