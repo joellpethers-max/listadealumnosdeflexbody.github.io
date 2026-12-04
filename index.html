@@ -157,6 +157,9 @@
       </header>
 
       <!-- Contadores generales -->
+      <!-- Aviso para supervisores: alumnos antiguos de Joel que no están en su cuenta -->
+      <div id="ownerFixBar" class="hidden mb-4 bg-amber-100 border border-amber-400 text-amber-950 rounded-xl p-3 text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow"></div>
+
       <section id="statsBar" class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3 mb-6"></section>
 
       <section id="mainGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -655,10 +658,72 @@ function updateAppView() {
   renderAll();
 }
 
+// =========================================================
+// PASAR ALUMNOS ANTIGUOS DE JOEL A SU CUENTA (joellpethers@gmail.com)
+// Candidatos: profesor "Joel..." cargado en otra cuenta, o alumnos cargados
+// por un correo que ahora es supervisor (nadie más podría editarlos).
+// =========================================================
+function getJoelCandidates() {
+  if (!isGlobalViewer()) return [];
+  const legacy = cleanEmail(LEGACY_OWNER_EMAIL);
+  const supervisors = VIEWER_ALL_EMAILS.map(cleanEmail);
+  return allStudents.filter(s => {
+    const owner = getStudentOwner(s);
+    if (owner === legacy) return false;
+    return normalizeText(s.prof).startsWith('joel') || supervisors.includes(owner);
+  });
+}
+
+function renderOwnerFixBar() {
+  const bar = document.getElementById('ownerFixBar');
+  const candidates = getJoelCandidates();
+  if (candidates.length === 0) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.innerHTML = `
+    <span>⚠️ Hay <b>${candidates.length}</b> alumnos antiguos a nombre de Joel que no están en la cuenta <b>${escapeHtml(LEGACY_OWNER_EMAIL)}</b>, por eso Joel no los ve.</span>
+    <button type="button" data-action="fix-joel" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-3 py-1.5 rounded-lg text-xs whitespace-nowrap">Revisar y pasarlos a Joel</button>`;
+  bar.classList.remove('hidden');
+}
+
+async function assignOldStudentsToJoel() {
+  const candidates = getJoelCandidates();
+  if (candidates.length === 0) return;
+  const target = cleanEmail(LEGACY_OWNER_EMAIL);
+
+  const rows = [...candidates]
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', 'es'))
+    .map(s => `<li><b>${escapeHtml(s.name)}</b> — profe: ${escapeHtml(s.prof || '-')} — cargado por: <span class="break-all">${escapeHtml(getStudentOwner(s))}</span></li>`)
+    .join('');
+
+  const { ok } = await openModal({
+    title: `Pasar ${candidates.length} alumnos a Joel`,
+    bodyHtml: `
+      <p class="mb-2">Estos alumnos pasarán a la cuenta <b>${escapeHtml(target)}</b> (profesor Joel), que podrá verlos, editarlos y renovarlos. No se borra ningún dato.</p>
+      <ul class="list-disc ml-5 space-y-1 text-xs max-h-60 overflow-y-auto">${rows}</ul>`,
+    confirmText: 'Pasarlos a Joel'
+  });
+  if (!ok) return;
+
+  const results = await Promise.allSettled(candidates.map(s =>
+    updateDoc(doc(db, "students", s.id), { createdBy: target })
+  ));
+  const done = results.filter(r => r.status === 'fulfilled').length;
+  const failed = results.length - done;
+  if (done) toast(`${done} alumnos pasados a Joel ✅`, 'success');
+  if (failed) {
+    console.warn(results.filter(r => r.status === 'rejected').map(r => r.reason?.message));
+    toast(`No se pudieron pasar ${failed} alumnos: revisá que las reglas nuevas de Firebase estén publicadas.`, 'error');
+  }
+}
+
 function renderAll() {
   if (!isLogged()) return;
   const active = getActiveStudents();
   renderStats(active, getPausedStudents());
+  renderOwnerFixBar();
   renderScheduleGrid(active);
   renderSummaryByProfessor(active);
   renderWaitlist(getPausedStudents());
@@ -919,6 +984,7 @@ document.addEventListener('click', (ev) => {
   if (!btn) return;
   const { action, id } = btn.dataset;
   if (action === 'no-phone') { ev.preventDefault(); toast('Este alumno no tiene un WhatsApp válido cargado.', 'warn'); return; }
+  if (action === 'fix-joel') { ev.preventDefault(); assignOldStudentsToJoel(); return; }
   if (!id) return;
   ev.preventDefault();
   if (action === 'edit') editStudentById(id);
